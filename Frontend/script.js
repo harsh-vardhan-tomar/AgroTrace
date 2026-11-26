@@ -1,47 +1,67 @@
-// Sample data (later this will come from the backend)
-const batches = [
-  { id: "B-101", crop: "Tomatoes", kg: 120, loc: "Azadpur Mandi",      temp: 31, hum: 62, age: 12 },
-  { id: "B-102", crop: "Spinach",  kg: 45,  loc: "Ghazipur Mandi",     temp: 12, hum: 88, age: 12 },
-  { id: "B-103", crop: "Potatoes", kg: 800, loc: "Sonipat Cold Store", temp: 8,  hum: 90, age: 240 },
-  { id: "B-104", crop: "Bananas",  kg: 200, loc: "Okhla Mandi",        temp: 29, hum: 70, age: 24 }
-];
+// harvestedAt is stored as a time, so risk keeps rising as hours pass
+const hoursAgo = h => Date.now() - h * 3600000;
 
-// Risk and time left are calculated (see risk.js), not typed in
-batches.forEach(b => {
-  const r = estimateRisk(b.crop, b.temp, b.hum, b.age);
-  b.risk = r.risk;
-  b.hoursLeft = r.hoursLeft;
-  b.left = formatLeft(r.hoursLeft);
-});
+function sampleBatches() {
+  return [
+    { id: "B-101", crop: "Tomatoes", kg: 120, loc: "Azadpur Mandi",      temp: 31, hum: 62, harvestedAt: hoursAgo(12) },
+    { id: "B-102", crop: "Spinach",  kg: 45,  loc: "Ghazipur Mandi",     temp: 12, hum: 88, harvestedAt: hoursAgo(12) },
+    { id: "B-103", crop: "Potatoes", kg: 800, loc: "Sonipat Cold Store", temp: 8,  hum: 90, harvestedAt: hoursAgo(240) },
+    { id: "B-104", crop: "Bananas",  kg: 200, loc: "Okhla Mandi",        temp: 29, hum: 70, harvestedAt: hoursAgo(24) }
+  ];
+}
+
+let batches = load("batches", sampleBatches());
+let records = load("records", []);   // declared pickups
+let currentId = null;                // batch being declared, if opened from a card
+save("batches", batches);
+
+const STEPS = ["Declared", "Accepted", "Picked up", "Delivered"];
+
+const $ = id => document.getElementById(id);
+const value = id => $(id).value.trim();
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+// Batch + its current risk (calculated in risk.js)
+function withRisk(b) {
+  const age = (Date.now() - b.harvestedAt) / 3600000;
+  const r = estimateRisk(b.crop, b.temp, b.hum, age);
+  return { ...b, age, risk: r.risk, hoursLeft: r.hoursLeft, left: formatLeft(r.hoursLeft) };
+}
+
+const isDeclared = id => records.some(r => r.batchId === id && !["Cancelled", "Unmatched"].includes(r.status));
 
 function level(r) { return r >= 70 ? "high" : r >= 40 ? "medium" : ""; }
 function label(r) { return r >= 100 ? "Expired" : r >= 70 ? "High risk" : r >= 40 ? "Watch" : "Safe"; }
 
+// ---------- Dashboard ----------
 function renderCards() {
-  document.getElementById("cards").innerHTML = batches.map(b => `
+  $("cards").innerHTML = batches.map(withRisk).map(b => `
     <div class="card ${level(b.risk)}">
       <span class="badge">${label(b.risk)}</span>
-      <h3>${b.crop}</h3>
-      <p class="muted">${b.id} · ${b.kg} kg · ${b.loc}</p>
+      <h3>${esc(b.crop)}</h3>
+      <p class="muted">${esc(b.id)} · ${esc(b.kg)} kg · ${esc(b.loc)}</p>
       <div class="bar"><div style="width:${b.risk}%"></div></div>
       <div class="small"><span>Spoilage risk ${b.risk}%</span><span>${b.left} left</span></div>
-      <div class="small"><span>🌡 ${b.temp}°C</span><span>💧 ${b.hum}%</span></div>
-      <button class="btn" onclick="declare('${b.id}')" ${b.hoursLeft <= 0 ? "disabled" : ""}>Declare surplus</button>
-    </div>`).join("");
+      <div class="small"><span>🌡 ${esc(b.temp)}°C</span><span>💧 ${esc(b.hum)}%</span></div>
+      <button class="btn" onclick="declare('${esc(b.id)}')" ${b.hoursLeft <= 0 || isDeclared(b.id) ? "disabled" : ""}>
+        ${isDeclared(b.id) ? "Already declared" : "Declare surplus"}</button>
+      <button class="btn light" onclick="removeBatch('${esc(b.id)}')">Delete</button>
+    </div>`).join("") || "<p>No batches yet. Use Declare surplus to add one.</p>";
 }
 
 // Banner at the top: red if any batch is high risk, amber if only "Watch" batches
 function renderAlert() {
-  const el = document.getElementById("alert");
-  const high  = batches.filter(b => b.risk >= 70 && b.hoursLeft > 0).sort((a, b) => b.risk - a.risk);
-  const watch = batches.filter(b => b.risk >= 40 && b.risk < 70);
+  const el = $("alert");
+  const open  = batches.map(withRisk).filter(b => b.hoursLeft > 0 && !isDeclared(b.id));
+  const high  = open.filter(b => b.risk >= 70).sort((a, b) => b.risk - a.risk);
+  const watch = open.filter(b => b.risk >= 40 && b.risk < 70);
 
   if (!high.length && !watch.length) { el.classList.add("hidden"); return; }
 
   const urgent = high.length > 0;
   const list = urgent ? high : watch;
   const top = list[0];
-  const names = list.map(b => `${b.crop} (${b.left} left)`).join(", ");
+  const names = list.map(b => `${esc(b.crop)} (${b.left} left)`).join(", ");
 
   el.className = "alert" + (urgent ? "" : " watch");
   el.innerHTML = `
@@ -50,55 +70,131 @@ function renderAlert() {
                        : watch.length + " batch" + (watch.length > 1 ? "es" : "") + " to watch"}</strong>
       <span>${names}</span>
     </div>
-    <button class="btn" onclick="declare('${top.id}')">Declare ${top.crop} now</button>`;
+    <button class="btn" onclick="declare('${esc(top.id)}')">Declare ${esc(top.crop)} now</button>`;
 }
 
+function removeBatch(id) {
+  if (!confirm(`Delete batch ${id}?`)) return;
+  batches = batches.filter(b => b.id !== id);
+  save("batches", batches);
+  show("dash");
+}
+
+function resetData() {
+  if (!confirm("Delete all batches and history, and load sample data?")) return;
+  batches = sampleBatches();
+  records = [];
+  save("batches", batches);
+  save("records", records);
+  show("dash");
+}
+
+// ---------- History ----------
+function renderHistory() {
+  $("records").innerHTML = records.slice().reverse().map(r => {
+    const next = STEPS[STEPS.indexOf(r.status) + 1];
+    // Only the food bank can accept; the donor can cancel before that
+    const active = STEPS.includes(r.status) && r.status !== "Delivered";
+    return `
+    <div class="card">
+      <span class="badge">${esc(r.status)}</span>
+      <h3>${esc(r.crop)} · ${esc(r.kg)} kg</h3>
+      <p class="muted">${esc(r.loc)} → ${esc(r.ngo)}<br>Declared: ${new Date(r.at).toLocaleString()}</p>
+      ${r.notes ? `<p class="muted">Notes: ${esc(r.notes)}</p>` : ""}
+      ${r.rejected ? `<p class="muted">Rejected by: ${esc(r.rejected.join("; "))}</p>` : ""}
+      ${active && r.status !== "Declared" ? `<button class="btn" onclick="setStatus(${r.at}, '${next}')">Mark ${next}</button>` : ""}
+      ${active ? `<button class="btn light" onclick="setStatus(${r.at}, 'Cancelled')">Cancel</button>` : ""}
+    </div>`;
+  }).join("") || "<p>No pickups declared yet.</p>";
+}
+
+function setStatus(at, status) {
+  records.find(r => r.at === at).status = status;
+  save("records", records);
+  renderHistory();
+}
+
+// ---------- Navigation and form ----------
 function show(name) {
-  ["dash", "declare", "result"].forEach(id =>
-    document.getElementById(id).classList.toggle("hidden", id !== name));
-  document.getElementById("tabDash").classList.toggle("active", name === "dash");
-  document.getElementById("tabDeclare").classList.toggle("active", name === "declare");
+  ["dash", "declare", "result", "hist", "ngo"].forEach(id => $(id).classList.toggle("hidden", id !== name));
+  $("tabDash").classList.toggle("active", name === "dash");
+  $("tabDeclare").classList.toggle("active", name === "declare");
+  $("tabHist").classList.toggle("active", name === "hist");
+  $("tabNgo").classList.toggle("active", name === "ngo");
+  if (name === "ngo") renderNgo();
+  if (name === "dash") { renderCards(); renderAlert(); }
+  if (name === "hist") renderHistory();
 }
 
-function declare(id) {
-  const b = batches.find(x => x.id === id);
-  document.getElementById("crop").value = b.crop;
-  document.getElementById("qty").value = b.kg;
-  document.getElementById("loc").value = b.loc;
-  document.getElementById("temp").value = b.temp;
-  document.getElementById("hum").value = b.hum;
-  document.getElementById("age").value = b.age;
-  document.getElementById("notes").value = "";
+function newDeclaration() {
+  currentId = null;
+  $("form").reset();
   show("declare");
 }
 
-document.getElementById("form").addEventListener("submit", e => {
-  e.preventDefault();
-  const value = id => document.getElementById(id).value.trim();
-  const text  = (id, t) => document.getElementById(id).textContent = t;
+function declare(id) {
+  const b = withRisk(batches.find(x => x.id === id));
+  currentId = id;
+  ["crop", "qty", "loc", "temp", "hum"].forEach(f => $(f).value = f === "qty" ? b.kg : b[f]);
+  $("age").value = Math.floor(b.age);
+  $("notes").value = "";
+  show("declare");
+}
 
-  // Risk of THIS surplus, from what was entered in the form
-  const r = estimateRisk(value("crop"), Number(value("temp")), Number(value("hum")), Number(value("age")));
+function formData() {
+  return { crop: value("crop"), kg: Number(value("qty")), loc: value("loc"),
+           temp: Number(value("temp")), hum: Number(value("hum")), age: Number(value("age")) };
+}
 
-  // Later: fetch("/api/match", ...)
-  const m = findMatch(Number(value("qty")), value("loc"), r.risk, r.hoursLeft);
+function addBatch() {
+  const { age, ...f } = formData();
+  const num = Math.max(100, ...batches.map(b => Number(b.id.slice(2)))) + 1;
+  batches.push({ id: "B-" + num, ...f, harvestedAt: hoursAgo(age) });
+  save("batches", batches);
+  $("form").reset();
+  currentId = null;
+  show("dash");
+}
+
+function declarePickup() {
+  const f = formData();
+  const r = estimateRisk(f.crop, f.temp, f.hum, f.age);
+  const m = findMatch(f.kg, f.loc, r.risk, r.hoursLeft);
+  const notes = value("notes");
+  const text = (id, t) => $(id).textContent = t;
+
+  if (m.ok) {
+    // Link to the batch only if the crop was not changed in the form
+    const batch = batches.find(b => b.id === currentId && b.crop === f.crop);
+    records.push({ at: Date.now(), batchId: batch ? batch.id : null, crop: f.crop, kg: f.kg,
+                   loc: f.loc, ngo: m.best.name, notes, status: "Declared",
+                   expiresAt: Date.now() + r.hoursLeft * 3600000 });
+    save("records", records);
+  }
 
   text("rTitle", m.ok ? "Match found" : "No pickup arranged");
   text("rNgo",  m.ok ? m.best.name : m.reason);
   text("rDist", m.ok ? `Straight-line distance: ${m.km} km · ETA about ${m.eta} min · Capacity ${m.best.capacity} kg` : "");
   text("rSlot", `Spoilage risk ${r.risk}% · ${formatLeft(r.hoursLeft)} left` +
     (m.ok ? ` · Pickup: ${m.slot}` + (m.partial ? " · Partial pickup only, split the rest" : "") : ""));
-  text("rNotes", value("notes") ? `Notes: ${value("notes")}` : "");
+  text("rNotes", notes ? `Notes: ${notes}` : "");
+  currentId = null;
+  $("form").reset();
   show("result");
+}
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  if (e.submitter && e.submitter.id === "saveBatch") addBatch();
+  else declarePickup();
 });
 
 // Online / offline indicator
 function net() {
-  document.getElementById("net").textContent = navigator.onLine ? "Online" : "Offline mode";
+  $("net").textContent = navigator.onLine ? "Online" : "Offline mode";
 }
 window.addEventListener("online", net);
 window.addEventListener("offline", net);
 
 net();
-renderCards();
-renderAlert();
+show("dash");

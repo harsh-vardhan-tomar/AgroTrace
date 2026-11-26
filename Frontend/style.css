@@ -16,7 +16,7 @@ header h1 { margin: 0; font-size: 20px; }
 header h1 span { color: var(--amber); }
 
 main { max-width: 1000px; margin: 0 auto; padding: 20px 16px; }
-nav { display: flex; gap: 8px; margin-bottom: 18px; }
+nav { flex-wrap: wrap; display: flex; gap: 8px; margin-bottom: 18px; }
 nav button { padding: 9px 16px; border: 1px solid var(--ink); background: transparent; border-radius: 8px; font-weight: 700; cursor: pointer; }
 nav button.active { background: var(--ink); color: var(--paper); }
 .hidden { display: none; }
@@ -51,6 +51,7 @@ form { max-width: 480px; background: var(--card); border: 1px solid var(--line);
 label { display: block; font-weight: 700; font-size: 14px; margin-top: 12px; }
 input, select, textarea { width: 100%; margin-top: 5px; padding: 10px; border: 1px solid #cfc9b6; border-radius: 8px; font: inherit; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.light { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
 form .btn { width: 100%; margin-top: 16px; padding: 12px; }
 
 /* Result */

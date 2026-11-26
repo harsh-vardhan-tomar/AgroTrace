@@ -23,13 +23,16 @@ function distanceKm(a, b) {
 }
 
 // Returns { ok: false, reason } or { ok: true, best, km, eta, slot, partial }
-function findMatch(kg, loc, risk, hoursLeft) {
+function findMatch(kg, loc, risk, hoursLeft, exclude = []) {
   if (hoursLeft <= 0)
     return { ok: false, reason: "Estimated shelf life is over. Do not send this to a food bank." };
 
   // Only NGOs that can take the full quantity; if none can, use the biggest one
-  let options = ngos.filter(n => n.capacity >= kg);
-  if (!options.length) options = [ngos.reduce((a, b) => (b.capacity > a.capacity ? b : a))];
+  const available = ngos.filter(n => !exclude.includes(n.name));
+  if (!available.length) return { ok: false, reason: "No food bank is available." };
+
+  let options = available.filter(n => n.capacity >= kg);
+  if (!options.length) options = [available.reduce((a, b) => (b.capacity > a.capacity ? b : a))];
 
   const ranked = options
     .map(n => ({ ...n, km: distanceKm(LOCATIONS[loc], n) }))

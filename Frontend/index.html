@@ -15,13 +15,16 @@
   <main>
     <nav>
       <button id="tabDash" class="active" onclick="show('dash')">Dashboard</button>
-      <button id="tabDeclare" onclick="show('declare')">Declare surplus</button>
+      <button id="tabDeclare" onclick="newDeclaration()">Declare surplus</button>
+      <button id="tabHist" onclick="show('hist')">History</button>
+      <button id="tabNgo" onclick="show('ngo')">Food bank</button>
     </nav>
 
     <!-- Dashboard -->
     <section id="dash">
       <div id="alert" class="alert hidden" role="alert"></div>
       <div class="grid" id="cards"></div>
+      <p><button class="btn light" onclick="resetData()">Reset sample data</button></p>
     </section>
 
     <!-- Form -->
@@ -48,7 +51,19 @@
         <label>Hours since harvest <input id="age" type="number" min="0" required /></label>
         <label>Notes <textarea id="notes" rows="3"></textarea></label>
         <button class="btn">Find food bank</button>
+        <button class="btn light" id="saveBatch">Save as new batch only</button>
       </form>
+    </section>
+
+    <!-- History -->
+    <section id="hist" class="hidden">
+      <div class="grid" id="records"></div>
+    </section>
+
+    <!-- Food bank view -->
+    <section id="ngo" class="hidden">
+      <p><label>You are <select id="ngoSelect"></select></label></p>
+      <div class="grid" id="requests"></div>
     </section>
 
     <!-- Result -->
@@ -69,6 +84,8 @@
 
   <script src="risk.js"></script>
   <script src="match.js"></script>
+  <script src="store.js"></script>
   <script src="script.js"></script>
+  <script src="ngo.js"></script>
 </body>
 </html>
