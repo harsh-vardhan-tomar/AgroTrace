@@ -87,5 +87,10 @@
   <script src="store.js"></script>
   <script src="script.js"></script>
   <script src="ngo.js"></script>
+  <script>
+    // Offline support (works on localhost or https, not when opened as a file)
+    if ("serviceWorker" in navigator && location.protocol !== "file:")
+      navigator.serviceWorker.register("sw.js");
+  </script>
 </body>
 </html>
