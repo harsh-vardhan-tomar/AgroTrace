@@ -29,8 +29,15 @@ function rejectRequest(at) {
   r.rejected = [...(r.rejected || []), r.ngo];
 
   const hours = Math.max(0, (r.expiresAt - Date.now()) / 3600000);
-  const m = findMatch(r.kg, r.loc, 0, hours, r.rejected);
-  if (m.ok) r.ngo = m.best.name;
+  const m = findMatch(r.kg, r.loc, 0, hours, r.rejected, usedCapacity(records));
+  if (m.ok) {
+    // The next food bank may have less space than the last one
+    if (m.partial) {
+      addRemainder(r, r.kg - m.sendKg);
+      r.kg = m.sendKg;
+    }
+    r.ngo = m.best.name;
+  }
   else r.status = "Unmatched";
 
   save("records", records);

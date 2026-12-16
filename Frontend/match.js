@@ -22,17 +22,29 @@ function distanceKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
-// Returns { ok: false, reason } or { ok: true, best, km, eta, slot, partial }
-function findMatch(kg, loc, risk, hoursLeft, exclude = []) {
+// Space already taken: kg of pickups that are not finished yet, for each food bank
+function usedCapacity(records) {
+  const used = {};
+  for (const r of records)
+    if (["Declared", "Accepted", "Picked up"].includes(r.status))
+      used[r.ngo] = (used[r.ngo] || 0) + r.kg;
+  return used;
+}
+
+// Returns { ok: false, reason } or { ok: true, best, km, eta, slot, partial, sendKg }
+function findMatch(kg, loc, risk, hoursLeft, exclude = [], used = {}) {
   if (hoursLeft <= 0)
     return { ok: false, reason: "Estimated shelf life is over. Do not send this to a food bank." };
 
   // Only NGOs that can take the full quantity; if none can, use the biggest one
-  const available = ngos.filter(n => !exclude.includes(n.name));
+  const available = ngos
+    .filter(n => !exclude.includes(n.name))
+    .map(n => ({ ...n, free: n.capacity - (used[n.name] || 0) }))
+    .filter(n => n.free > 0);
   if (!available.length) return { ok: false, reason: "No food bank is available." };
 
-  let options = available.filter(n => n.capacity >= kg);
-  if (!options.length) options = [available.reduce((a, b) => (b.capacity > a.capacity ? b : a))];
+  let options = available.filter(n => n.free >= kg);
+  if (!options.length) options = [available.reduce((a, b) => (b.free > a.free ? b : a))];
 
   const ranked = options
     .map(n => ({ ...n, km: distanceKm(LOCATIONS[loc], n) }))
@@ -47,7 +59,7 @@ function findMatch(kg, loc, risk, hoursLeft, exclude = []) {
   const slot = risk >= 70 ? (hoursLeft < 1 ? "Immediately (urgent)" : "Today, within 1 hour (urgent)")
              : risk >= 40 ? "Today, within 4 hours"
              : "Tomorrow, any time";
-  return { ok: true, best, km, eta, slot, partial: kg > best.capacity };
+  return { ok: true, best, km, eta, slot, partial: kg > best.free, sendKg: Math.min(kg, best.free) };
 }
 
-if (typeof module !== "undefined") module.exports = { LOCATIONS, ngos, distanceKm, findMatch };
+if (typeof module !== "undefined") module.exports = { LOCATIONS, ngos, distanceKm, usedCapacity, findMatch };

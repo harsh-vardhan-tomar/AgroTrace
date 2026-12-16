@@ -109,7 +109,13 @@ function renderHistory() {
 }
 
 function setStatus(at, status) {
-  records.find(r => r.at === at).status = status;
+  const r = records.find(x => x.at === at);
+  // Expired food must not be picked up or delivered
+  if (status !== "Cancelled" && Date.now() >= r.expiresAt) {
+    status = "Expired";
+    alert("Shelf life is over. This pickup is marked Expired.");
+  }
+  r.status = status;
   save("records", records);
   renderHistory();
 }
@@ -146,10 +152,19 @@ function formData() {
            temp: Number(value("temp")), hum: Number(value("hum")), age: Number(value("age")) };
 }
 
+function nextId() {
+  return "B-" + (Math.max(100, ...batches.map(b => Number(b.id.slice(2)))) + 1);
+}
+
+// Keep the quantity that could not be sent as a new batch, so it is not lost
+function addRemainder({ crop, loc, temp, hum, harvestedAt }, kg) {
+  batches.push({ id: nextId(), crop, kg, loc, temp, hum, harvestedAt });
+  save("batches", batches);
+}
+
 function addBatch() {
   const { age, ...f } = formData();
-  const num = Math.max(100, ...batches.map(b => Number(b.id.slice(2)))) + 1;
-  batches.push({ id: "B-" + num, ...f, harvestedAt: hoursAgo(age) });
+  batches.push({ id: nextId(), ...f, harvestedAt: hoursAgo(age) });
   save("batches", batches);
   $("form").reset();
   currentId = null;
@@ -159,24 +174,32 @@ function addBatch() {
 function declarePickup() {
   const f = formData();
   const r = estimateRisk(f.crop, f.temp, f.hum, f.age);
-  const m = findMatch(f.kg, f.loc, r.risk, r.hoursLeft);
+  const m = findMatch(f.kg, f.loc, r.risk, r.hoursLeft, [], usedCapacity(records));
   const notes = value("notes");
   const text = (id, t) => $(id).textContent = t;
 
   if (m.ok) {
     // Link to the batch only if the crop was not changed in the form
     const batch = batches.find(b => b.id === currentId && b.crop === f.crop);
-    records.push({ at: Date.now(), batchId: batch ? batch.id : null, crop: f.crop, kg: f.kg,
-                   loc: f.loc, ngo: m.best.name, notes, status: "Declared",
+    const source = { crop: f.crop, loc: f.loc, temp: f.temp, hum: f.hum,
+                     harvestedAt: batch ? batch.harvestedAt : hoursAgo(f.age) };
+    // The batch keeps only what is being sent; the rest becomes a new batch
+    const total = batch ? Math.max(batch.kg, f.kg) : f.kg;
+    if (batch) batch.kg = m.sendKg;
+    if (total > m.sendKg) addRemainder(source, total - m.sendKg);
+    save("batches", batches);
+
+    records.push({ at: Date.now(), batchId: batch ? batch.id : null, ...source, kg: m.sendKg,
+                   ngo: m.best.name, notes, status: "Declared",
                    expiresAt: Date.now() + r.hoursLeft * 3600000 });
     save("records", records);
   }
 
   text("rTitle", m.ok ? "Match found" : "No pickup arranged");
   text("rNgo",  m.ok ? m.best.name : m.reason);
-  text("rDist", m.ok ? `Straight-line distance: ${m.km} km · ETA about ${m.eta} min · Capacity ${m.best.capacity} kg` : "");
+  text("rDist", m.ok ? `Straight-line distance: ${m.km} km · ETA about ${m.eta} min · Sending ${m.sendKg} kg · Free space ${m.best.free} kg` : "");
   text("rSlot", `Spoilage risk ${r.risk}% · ${formatLeft(r.hoursLeft)} left` +
-    (m.ok ? ` · Pickup: ${m.slot}` + (m.partial ? " · Partial pickup only, split the rest" : "") : ""));
+    (m.ok ? ` · Pickup: ${m.slot}` + (m.partial ? " · Partial pickup, the rest is saved as a new batch" : "") : ""));
   text("rNotes", notes ? `Notes: ${notes}` : "");
   currentId = null;
   $("form").reset();
