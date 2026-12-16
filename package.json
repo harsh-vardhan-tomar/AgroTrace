@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "node server/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "setup": "node server/setup-foodbanks.js"
   },
   "engines": { "node": ">=24" },
   "dependencies": { "express": "^5.1.0" }

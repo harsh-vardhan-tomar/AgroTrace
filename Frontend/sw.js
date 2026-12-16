@@ -1,5 +1,5 @@
 // Service worker: keeps a copy of the app so it opens without internet
-const CACHE = "agrotrace-v2";
+const CACHE = "agrotrace-v3";
 const FILES = ["./", "index.html", "style.css", "risk.js", "match.js", "store.js", "script.js", "ngo.js"];
 
 self.addEventListener("install", e => {

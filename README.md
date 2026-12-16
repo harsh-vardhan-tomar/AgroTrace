@@ -10,15 +10,20 @@ A prototype that estimates spoilage risk for surplus produce and matches it with
 - Food bank view to accept or reject requests; rejected requests move to another food bank
 - Pickup history: Declared, Accepted, Picked up, Delivered
 - Express backend and SQLite database, so devices share the same data
+- Separate logins for donors and food banks; passwords are stored as salted hashes
 - Opens offline after the first visit (on localhost or HTTPS); saving needs the server
 
 ## Run
 Requires Node.js 24 or newer.
 ```
 npm install
+npm run setup -- yourpassword
 npm start
 ```
-Open http://localhost:3000. The database file `server/agrotrace.db` is created on first run.
+`setup` creates the food bank logins `robinhood`, `feedingindia`, `goonj` and `akshaya` with that password.
+Donors create their own account on the login page.
+
+Open http://localhost:3000. The database file `server/agrotrace-v2.db` is created on first run.
 
 ## Test
 ```
@@ -39,12 +44,12 @@ These values are **our assumptions** and are not yet validated:
 - Sample data only; food bank capacities and positions are placeholders, not real data
 - Coordinates are approximate; distance is straight-line and travel time is a rough estimate
 - Supports four crops and four pickup locations
-- No login yet; anyone who can open the app can change or reset the data
+- No HTTPS, password reset or limit on login attempts; do not host it publicly yet
 - Assumes a batch has stayed at the same temperature and humidity since harvest
 - No chemical or lab testing. The receiver must do the final food-safety check.
 
 ## Planned
-- Login for donors and food banks
+- HTTPS and login attempt limits
 - IoT temperature and humidity sensors
 - LLM-based parsing of donation messages
 - Route optimisation

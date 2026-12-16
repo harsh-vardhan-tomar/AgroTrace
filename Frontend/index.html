@@ -9,11 +9,22 @@
 <body>
   <header>
     <h1>Agro<span>Trace</span></h1>
-    <small id="net">Online</small>
+    <div><small id="net">Online</small> <button id="logout" class="btn back hidden" style="margin:0 0 0 10px" onclick="logout()">Log out</button></div>
   </header>
 
   <main>
-    <nav>
+    <!-- Login -->
+    <section id="login" class="hidden">
+      <form id="loginForm">
+        <h2 style="margin-top:0">Log in</h2>
+        <label>Username <input id="username" autocomplete="username" required /></label>
+        <label>Password <input id="password" type="password" autocomplete="current-password" minlength="8" required /></label>
+        <button class="btn">Log in</button>
+        <button class="btn light" id="register">Create donor account</button>
+      </form>
+    </section>
+
+    <nav class="hidden">
       <button id="tabDash" class="active" onclick="show('dash')">Dashboard</button>
       <button id="tabDeclare" onclick="newDeclaration()">Declare surplus</button>
       <button id="tabHist" onclick="show('hist')">History</button>
@@ -62,7 +73,7 @@
 
     <!-- Food bank view -->
     <section id="ngo" class="hidden">
-      <p><label>You are <select id="ngoSelect"></select></label></p>
+      <h2 id="ngoName"></h2>
       <div class="grid" id="requests"></div>
     </section>
 

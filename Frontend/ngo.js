@@ -1,6 +1,6 @@
 // Food bank view: see requests sent to you, then accept or reject them
 function renderNgo() {
-  const mine = records.filter(r => r.ngo === $("ngoSelect").value && r.status === "Declared");
+  const mine = records.filter(r => r.status === "Declared");
   $("requests").innerHTML = mine.map(r => {
     const hours = (r.expiresAt - Date.now()) / 3600000;
     const expired = hours <= 0;
@@ -27,6 +27,3 @@ function rejectRequest(id) {
     alert(res.ngo ? `Request sent to ${res.ngo}` : "No other food bank can take this in time.");
   });
 }
-
-$("ngoSelect").innerHTML = ngos.map(n => `<option>${esc(n.name)}</option>`).join("");
-$("ngoSelect").addEventListener("change", renderNgo);

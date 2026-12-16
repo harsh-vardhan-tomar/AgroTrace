@@ -3,6 +3,7 @@ let batches = [];
 let records = [];
 let currentId = null;                // batch being declared, if opened from a card
 let view = "dash";
+let user = null;                     // who is logged in
 
 const STEPS = ["Declared", "Accepted", "Picked up", "Delivered"];
 
@@ -64,9 +65,13 @@ function renderAlert() {
 
 // Get the latest data and redraw the screen that is open
 async function refresh() {
+  if (!user) return;
   try {
     ({ batches, records } = await api("state"));
-  } catch { return; }              // server not reachable: keep the old screen
+  } catch (e) {
+    if (e.status === 401) location.reload();   // login has expired
+    return;                        // server not reachable: keep the old screen
+  }
   if (view === "dash") { renderCards(); renderAlert(); }
   if (view === "hist") renderHistory();
   if (view === "ngo") renderNgo();
@@ -85,7 +90,7 @@ function removeBatch(id) {
 }
 
 function resetData() {
-  if (!confirm("Delete all batches and history, and load sample data?")) return;
+  if (!confirm("Delete your batches and history, and load sample data?")) return;
   act(() => api("reset", "POST"));
 }
 
@@ -118,7 +123,7 @@ function setStatus(id, status) {
 // ---------- Navigation and form ----------
 function show(name) {
   view = name;
-  ["dash", "declare", "result", "hist", "ngo"].forEach(id => $(id).classList.toggle("hidden", id !== name));
+  ["login", "dash", "declare", "result", "hist", "ngo"].forEach(id => $(id).classList.toggle("hidden", id !== name));
   $("tabDash").classList.toggle("active", name === "dash");
   $("tabDeclare").classList.toggle("active", name === "declare");
   $("tabHist").classList.toggle("active", name === "hist");
@@ -180,6 +185,53 @@ $("form").addEventListener("submit", e => {
   else declarePickup();
 });
 
+// ---------- Login ----------
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const path = e.submitter && e.submitter.id === "register" ? "register" : "login";
+  try {
+    await api(path, "POST", { username: value("username"), password: $("password").value });
+    await forgetSaved();
+    location.reload();
+  } catch (err) {
+    alert(err instanceof TypeError ? "Cannot reach the server." : err.message);
+  }
+});
+
+// Remove the offline copy of the data, so the next user cannot see it
+async function forgetSaved() {
+  if (!window.caches) return;
+  for (const key of await caches.keys()) {
+    const cache = await caches.open(key);
+    await cache.delete("api/me");
+    await cache.delete("api/state");
+  }
+}
+
+async function logout() {
+  try { await api("logout", "POST"); }
+  catch { return alert("Cannot reach the server. You are still logged in."); }
+  await forgetSaved();
+  location.reload();
+}
+
+// Show the screens that belong to this user
+async function start() {
+  try { user = await api("me"); }
+  catch { return show("login"); }
+
+  document.querySelector("nav").classList.remove("hidden");
+  $("logout").classList.remove("hidden");
+  const isDonor = user.role === "donor";
+  ["tabDash", "tabDeclare", "tabHist"].forEach(id => $(id).classList.toggle("hidden", !isDonor));
+  $("tabNgo").classList.toggle("hidden", isDonor);
+  $("ngoName").textContent = isDonor ? "" : user.ngo;
+
+  show(isDonor ? "dash" : "ngo");
+  await refresh();
+  setInterval(refresh, 5000);       // shows changes made on other devices
+}
+
 // Online / offline indicator
 function net() {
   $("net").textContent = navigator.onLine ? "Online" : "Offline mode";
@@ -188,6 +240,5 @@ window.addEventListener("online", net);
 window.addEventListener("offline", net);
 
 net();
-show("dash");
-refresh();
-setInterval(refresh, 5000);       // shows changes made on other devices
+// ngo.js loads after this file, so wait for the page to finish loading
+window.addEventListener("DOMContentLoaded", start);
