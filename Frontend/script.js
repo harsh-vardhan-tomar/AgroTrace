@@ -1,19 +1,8 @@
-// harvestedAt is stored as a time, so risk keeps rising as hours pass
-const hoursAgo = h => Date.now() - h * 3600000;
-
-function sampleBatches() {
-  return [
-    { id: "B-101", crop: "Tomatoes", kg: 120, loc: "Azadpur Mandi",      temp: 31, hum: 62, harvestedAt: hoursAgo(12) },
-    { id: "B-102", crop: "Spinach",  kg: 45,  loc: "Ghazipur Mandi",     temp: 12, hum: 88, harvestedAt: hoursAgo(12) },
-    { id: "B-103", crop: "Potatoes", kg: 800, loc: "Sonipat Cold Store", temp: 8,  hum: 90, harvestedAt: hoursAgo(240) },
-    { id: "B-104", crop: "Bananas",  kg: 200, loc: "Okhla Mandi",        temp: 29, hum: 70, harvestedAt: hoursAgo(24) }
-  ];
-}
-
-let batches = load("batches", sampleBatches());
-let records = load("records", []);   // declared pickups
+// Copy of the server data, refreshed by refresh()
+let batches = [];
+let records = [];
 let currentId = null;                // batch being declared, if opened from a card
-save("batches", batches);
+let view = "dash";
 
 const STEPS = ["Declared", "Accepted", "Picked up", "Delivered"];
 
@@ -73,20 +62,31 @@ function renderAlert() {
     <button class="btn" onclick="declare('${esc(top.id)}')">Declare ${esc(top.crop)} now</button>`;
 }
 
+// Get the latest data and redraw the screen that is open
+async function refresh() {
+  try {
+    ({ batches, records } = await api("state"));
+  } catch { return; }              // server not reachable: keep the old screen
+  if (view === "dash") { renderCards(); renderAlert(); }
+  if (view === "hist") renderHistory();
+  if (view === "ngo") renderNgo();
+}
+
+// Run a change on the server, show any error, then redraw
+async function act(fn) {
+  try { return await fn(); }
+  catch (e) { alert(e instanceof TypeError ? "Cannot reach the server. Nothing was saved." : e.message); }
+  finally { await refresh(); }
+}
+
 function removeBatch(id) {
   if (!confirm(`Delete batch ${id}?`)) return;
-  batches = batches.filter(b => b.id !== id);
-  save("batches", batches);
-  show("dash");
+  act(() => api("batches/" + id, "DELETE"));
 }
 
 function resetData() {
   if (!confirm("Delete all batches and history, and load sample data?")) return;
-  batches = sampleBatches();
-  records = [];
-  save("batches", batches);
-  save("records", records);
-  show("dash");
+  act(() => api("reset", "POST"));
 }
 
 // ---------- History ----------
@@ -102,26 +102,22 @@ function renderHistory() {
       <p class="muted">${esc(r.loc)} → ${esc(r.ngo)}<br>Declared: ${new Date(r.at).toLocaleString()}</p>
       ${r.notes ? `<p class="muted">Notes: ${esc(r.notes)}</p>` : ""}
       ${r.rejected ? `<p class="muted">Rejected by: ${esc(r.rejected.join("; "))}</p>` : ""}
-      ${active && r.status !== "Declared" ? `<button class="btn" onclick="setStatus(${r.at}, '${next}')">Mark ${next}</button>` : ""}
-      ${active ? `<button class="btn light" onclick="setStatus(${r.at}, 'Cancelled')">Cancel</button>` : ""}
+      ${active && r.status !== "Declared" ? `<button class="btn" onclick="setStatus(${r.id}, '${next}')">Mark ${next}</button>` : ""}
+      ${active ? `<button class="btn light" onclick="setStatus(${r.id}, 'Cancelled')">Cancel</button>` : ""}
     </div>`;
   }).join("") || "<p>No pickups declared yet.</p>";
 }
 
-function setStatus(at, status) {
-  const r = records.find(x => x.at === at);
-  // Expired food must not be picked up or delivered
-  if (status !== "Cancelled" && Date.now() >= r.expiresAt) {
-    status = "Expired";
-    alert("Shelf life is over. This pickup is marked Expired.");
-  }
-  r.status = status;
-  save("records", records);
-  renderHistory();
+function setStatus(id, status) {
+  act(async () => {
+    const res = await api(`records/${id}/status`, "POST", { status });
+    if (res.status === "Expired") alert("Shelf life is over. This pickup is marked Expired.");
+  });
 }
 
 // ---------- Navigation and form ----------
 function show(name) {
+  view = name;
   ["dash", "declare", "result", "hist", "ngo"].forEach(id => $(id).classList.toggle("hidden", id !== name));
   $("tabDash").classList.toggle("active", name === "dash");
   $("tabDeclare").classList.toggle("active", name === "declare");
@@ -152,53 +148,25 @@ function formData() {
            temp: Number(value("temp")), hum: Number(value("hum")), age: Number(value("age")) };
 }
 
-function nextId() {
-  return "B-" + (Math.max(100, ...batches.map(b => Number(b.id.slice(2)))) + 1);
-}
-
-// Keep the quantity that could not be sent as a new batch, so it is not lost
-function addRemainder({ crop, loc, temp, hum, harvestedAt }, kg) {
-  batches.push({ id: nextId(), crop, kg, loc, temp, hum, harvestedAt });
-  save("batches", batches);
-}
-
-function addBatch() {
-  const { age, ...f } = formData();
-  batches.push({ id: nextId(), ...f, harvestedAt: hoursAgo(age) });
-  save("batches", batches);
+async function addBatch() {
+  const ok = await act(() => api("batches", "POST", formData()));
+  if (!ok) return;                 // keep the form filled if saving failed
   $("form").reset();
   currentId = null;
   show("dash");
 }
 
-function declarePickup() {
-  const f = formData();
-  const r = estimateRisk(f.crop, f.temp, f.hum, f.age);
-  const m = findMatch(f.kg, f.loc, r.risk, r.hoursLeft, [], usedCapacity(records));
+async function declarePickup() {
   const notes = value("notes");
+  const res = await act(() => api("declare", "POST", { ...formData(), notes, batchId: currentId }));
+  if (!res) return;
+  const { match: m, risk, hoursLeft } = res;
   const text = (id, t) => $(id).textContent = t;
-
-  if (m.ok) {
-    // Link to the batch only if the crop was not changed in the form
-    const batch = batches.find(b => b.id === currentId && b.crop === f.crop);
-    const source = { crop: f.crop, loc: f.loc, temp: f.temp, hum: f.hum,
-                     harvestedAt: batch ? batch.harvestedAt : hoursAgo(f.age) };
-    // The batch keeps only what is being sent; the rest becomes a new batch
-    const total = batch ? Math.max(batch.kg, f.kg) : f.kg;
-    if (batch) batch.kg = m.sendKg;
-    if (total > m.sendKg) addRemainder(source, total - m.sendKg);
-    save("batches", batches);
-
-    records.push({ at: Date.now(), batchId: batch ? batch.id : null, ...source, kg: m.sendKg,
-                   ngo: m.best.name, notes, status: "Declared",
-                   expiresAt: Date.now() + r.hoursLeft * 3600000 });
-    save("records", records);
-  }
 
   text("rTitle", m.ok ? "Match found" : "No pickup arranged");
   text("rNgo",  m.ok ? m.best.name : m.reason);
   text("rDist", m.ok ? `Straight-line distance: ${m.km} km · ETA about ${m.eta} min · Sending ${m.sendKg} kg · Free space ${m.best.free} kg` : "");
-  text("rSlot", `Spoilage risk ${r.risk}% · ${formatLeft(r.hoursLeft)} left` +
+  text("rSlot", `Spoilage risk ${risk}% · ${formatLeft(hoursLeft)} left` +
     (m.ok ? ` · Pickup: ${m.slot}` + (m.partial ? " · Partial pickup, the rest is saved as a new batch" : "") : ""));
   text("rNotes", notes ? `Notes: ${notes}` : "");
   currentId = null;
@@ -221,3 +189,5 @@ window.addEventListener("offline", net);
 
 net();
 show("dash");
+refresh();
+setInterval(refresh, 5000);       // shows changes made on other devices

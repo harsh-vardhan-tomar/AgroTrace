@@ -1,12 +1,11 @@
-// Saves data in this browser (localStorage). A backend will replace this later.
-function load(key, fallback) {
-  try {
-    const data = JSON.parse(localStorage.getItem("agrotrace." + key));
-    return Array.isArray(data) ? data : fallback;
-  } catch { return fallback; }
-}
-
-function save(key, data) {
-  try { localStorage.setItem("agrotrace." + key, JSON.stringify(data)); }
-  catch { alert("Could not save. Data will be lost when the page is closed."); }
+// Talks to the backend. Data is saved in the database on the server.
+async function api(path, method = "GET", body) {
+  const res = await fetch("api/" + path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Server error");
+  return data;
 }

@@ -9,19 +9,20 @@ A prototype that estimates spoilage risk for surplus produce and matches it with
 - Blocks pickup when the estimated shelf life is over or too short for the trip
 - Food bank view to accept or reject requests; rejected requests move to another food bank
 - Pickup history: Declared, Accepted, Picked up, Delivered
-- Works offline after the first visit (on localhost or HTTPS)
+- Express backend and SQLite database, so devices share the same data
+- Opens offline after the first visit (on localhost or HTTPS); saving needs the server
 
 ## Run
+Requires Node.js 24 or newer.
 ```
-cd Frontend
-python -m http.server 8000
+npm install
+npm start
 ```
-Open http://localhost:8000
+Open http://localhost:3000. The database file `server/agrotrace.db` is created on first run.
 
 ## Test
-Requires Node.js.
 ```
-node --test tests/risk.test.js tests/match.test.js
+npm test
 ```
 
 ## How risk is estimated
@@ -38,12 +39,12 @@ These values are **our assumptions** and are not yet validated:
 - Sample data only; food bank capacities and positions are placeholders, not real data
 - Coordinates are approximate; distance is straight-line and travel time is a rough estimate
 - Supports four crops and four pickup locations
-- No backend or login; data stays in one browser
+- No login yet; anyone who can open the app can change or reset the data
 - Assumes a batch has stayed at the same temperature and humidity since harvest
 - No chemical or lab testing. The receiver must do the final food-safety check.
 
 ## Planned
-- Backend and database
+- Login for donors and food banks
 - IoT temperature and humidity sensors
 - LLM-based parsing of donation messages
 - Route optimisation
@@ -53,5 +54,6 @@ These values are **our assumptions** and are not yet validated:
 ```
 Documentation/   Abstract, literature survey, presentation
 Frontend/        Web app (HTML, CSS, JavaScript)
-tests/           Tests for risk and matching
+server/          Backend API and database
+tests/           Tests for risk, matching and the API
 ```
